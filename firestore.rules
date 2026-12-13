@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function isAdmin() { return signed() && exists(/databases/$(db)/documents/admins/$(request.auth.uid)); }
+    function isTeacher() { return signed() && exists(/databases/$(db)/documents/teachers/$(request.auth.uid)); }
+    function staff() { return isAdmin() || isTeacher(); }
+
+    match /config/setup {
+      allow read: if true;
+      allow create: if signed() && request.resource.data.by == request.auth.uid;
+    }
+    match /config/brand {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /admins/{uid} {
+      allow read: if staff();
+      allow create: if signed() && request.auth.uid == uid
+                    && !exists(/databases/$(db)/documents/config/setup);
+      allow update, delete: if isAdmin();
+    }
+    match /teachers/{uid} {
+      allow read: if staff();
+      allow write: if isAdmin();
+      allow update: if request.auth.uid == uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sig']);
+    }
+    match /settings/{d} {
+      allow read: if staff();
+      allow write: if isAdmin();
+    }
+    match /{coll}/{d} {
+      allow read, write: if staff() && coll in ['students', 'tests', 'attendance'];
+    }
+  }
+}
